@@ -177,6 +177,7 @@ async fn get_subscriptions(Path(did): Path<String>) -> Result<Response, Error> {
         let coords = RecordCoords::parse(&subscription.value.publication)?;
         let site: SiteStandardPublication = get_record(&client, &coords).await?.ok_or_else(|| anyhow!("Could not find publication: {}", coords.uri()))?;
         let mut outline = Outline::default();
+        outline.text = site.name.clone();
         outline.title = Some(site.name);
         outline.description = site.description;
         outline.html_url = Some(site.url.to_string());
