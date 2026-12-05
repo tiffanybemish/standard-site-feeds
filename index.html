@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Generates atom feeds for ATProtocol standard.site publications, and OPML for a user's followed publications'">
+    <title>standard.site feeds</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        border-radius: 0;
+      }
+
+      :root {
+        color-scheme: light;
+        font-family: sans-serif;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+        }
+      }
+
+      input, button {
+        padding-block: 6px;
+        padding-inline: 6px;
+      }
+
+      p {
+        margin-top: 12px;
+      }
+
+      a {
+        text-decoration: none;
+      }
+
+      .input-holder {
+        margin-top: 12px;
+
+        button {
+          position: relative;
+          a {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+          }
+        }
+
+        .suggestions {
+          position: absolute;
+          border: 1px solid ButtonBorder;
+          top: 100%;
+          left: 0;
+          right: 0;
+          margin: 0;
+          padding: 0;
+          list-style: none;
+          max-height: 200px;
+          overflow-y: auto;
+          z-index: 2;
+        }
+        .suggestions:empty {
+          display: none;
+        }
+        .suggestions li {
+          padding: 0;
+          width: 100%;
+        }
+
+        .suggestions li button {
+          border: 0;
+          padding-block: 6px;
+          padding-inline: 6px;
+          cursor: pointer;
+          width: 100%;
+          text-align: start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div style="display: grid; height: 100dvh; place-items: center;"><div style="max-width: 80rch;">
+      <h1>site.standard feeds</h1>
+      <p>the <a href="https://standard.site/">site.standard</a> lexica are pretty cool tools to publish long-form
+        content on <a href="https://atproto.com/">atprotocol</a>, such as with <a href="https://leaflet.pub/">leaflet.pub</a> or <a href="https://pckt.blog/">pckt.blog</a>.
+        however, there's few tools to read them, and fewer to read them next to your non-atproto rss feeds. there's lots of ways to read rss though! so i made a thing to make rss (well, atom)
+        feeds from them instead.</p>
+      <p>
+        enter your handle to get an opml file with atom feeds for each publication you follow:
+      </p>
+      <div class="input-holder" id="user-subscriptions" style="display: grid; place-items: center;"><div style="position: relative;">
+        <input 
+          type="text" 
+          placeholder="handle goes here" 
+          autocomplete="off" 
+        />
+        <button disabled><a class="dummy-link"></a>opml</button>
+        <ul class="suggestions"></ul>
+        <script type="module">
+          const element = document.querySelector("#user-subscriptions");
+          const input = element.querySelector("input");
+          const suggestions = element.querySelector(".suggestions");
+
+          const link_button = element.querySelector("button");
+          const link = link_button.querySelector("a");
+
+          link_button.disabled = true;
+          link.removeAttribute("href");
+
+          function limitRequests(req) {
+            let t;
+            return (...args) => {
+              clearTimeout(t);
+              t = setTimeout(() => req(...args), 200);
+            };
+          }
+
+          const lookahead = limitRequests(async (soFar) => {
+            suggestions.innerHTML = "";
+            if (soFar == "") {
+              return;
+            }
+            const params = new URLSearchParams({
+              q: soFar,
+              limit: 6
+            });
+            const url = new URL("https://public.api.bsky.app/xrpc/app.bsky.actor.searchActorsTypeahead");
+            url.search = params.toString();
+            const results = await (await fetch(url)).json();
+            const actors = results.actors;
+            if (!actors) {
+              return;
+            }
+            for (const actor of actors) {
+              const value = actor.handle ?? actor.did;
+              const did = actor.did;
+              const entry = document.createElement("li");
+              const button = document.createElement("button");
+              button.textContent = value;
+              button.onclick = () => {
+                input.value = value;
+                suggestions.innerHTML = "";
+                link.href = new URL(`/subscriptions/${did}`, window.location.href).toString();
+                link_button.disabled = false;
+              };
+              entry.appendChild(button);
+              suggestions.appendChild(entry);
+            }
+          });
+
+          input.addEventListener("input", (e) => {
+            link_button.disabled = true;
+            link.removeAttribute("href");
+            lookahead(e.target.value.trim());
+          });
+
+          element.addEventListener("focusout", (e) => {
+            if (!element.contains(e.relatedTarget)) {
+              suggestions.innerHTML = "";
+            }
+          });
+        </script>
+      </div></div>
+      <p>
+        enter the atproto uri of a publication to get a direct link to an atom feed:
+      </p>
+      <div class="input-holder" id="publication" style="display: grid; place-items: center;"><div>
+        <input 
+          type="text" 
+          placeholder="at://" 
+          autocomplete="off" 
+        />
+        <button disabled><a class="dummy-link"></a>atom</button>
+        <script type="module">
+          const element = document.querySelector("#publication");
+          const input = element.querySelector("input");
+
+          const link_button = element.querySelector("button");
+          const link = link_button.querySelector("a");
+
+          link_button.disabled = true;
+          link.removeAttribute("href");
+
+          input.addEventListener("input", (e) => {
+            const pattern = /^at:\/\/(?<did>did:[a-z]+:[a-zA-Z0-9._:%-]*[a-zA-Z0-9._-])\/site\.standard\.publication\/(?<rkey>[2-7a-j][2-7a-z]{12})/;
+            const match = e.target.value.trim().match(pattern);
+            if (!match) {
+              link_button.disabled = true;
+              link.removeAttribute("href");
+              return;
+            }
+
+            const { did, rkey } = match.groups;
+
+            link.href = new URL(`/feed/${did}/${rkey}`, window.location.href).toString();
+            link_button.disabled = false;
+          });
+        </script>
+      </div></div>
+    </div></div>
+  </body>
+</html>

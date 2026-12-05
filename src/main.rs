@@ -2,13 +2,15 @@ use std::{env, fmt::{Display, Formatter}};
 
 use anyhow::anyhow;
 use atom_syndication::{CategoryBuilder, EntryBuilder, FeedBuilder, LinkBuilder, PersonBuilder};
-use axum::{Router, body::Body, extract::Path, http::StatusCode, response::{IntoResponse, Response}, routing::get};
+use axum::{Router, ServiceExt, body::Body, extract::Path, http::StatusCode, response::{Html, IntoResponse, Response}, routing::get};
 use log::{LevelFilter, error, info};
 use opml::{Head, OPML, Outline};
 use regex::Regex;
 use reqwest::{Client};
 use rsky_identity::{IdResolver, types::IdentityResolverOpts};
 use serde::Deserialize;
+use tower_http::normalize_path::NormalizePathLayer;
+use tower_layer::Layer;
 use url::Url;
 
 use crate::{lexica::{AppBskyActorProfile, SiteStandardDocument, SiteStandardGraphSubscription, SiteStandardPublication}, microcosm::{RecordCoords, get_recent_documents, get_record, make_client}};
@@ -209,6 +211,12 @@ struct WithValue<T> {
     value: T
 }
 
+static INDEX_HTML: &str = include_str!("../index.html");
+
+async fn get_index() -> Html<& 'static str> {
+    Html(INDEX_HTML)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Error> {
     env_logger::Builder::from_default_env()
@@ -219,11 +227,15 @@ async fn main() -> Result<(), Error> {
 
     let app = Router::new()
         .route("/feed/{did}/{rkey}", get(get_feed))
-        .route("/subscriptions/{did}", get(get_subscriptions));
+        .route("/subscriptions/{did}", get(get_subscriptions))
+        .route("/", get(get_index));
+
+    let middleware = NormalizePathLayer::trim_trailing_slash();
+    let app = middleware.layer(app);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", 6473)).await.unwrap();
     info!("Listening at http://localhost:6473");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, ServiceExt::<axum::extract::Request>::into_make_service(app)).await?;
     Ok(())
 }
 
